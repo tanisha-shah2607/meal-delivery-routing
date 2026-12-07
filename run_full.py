@@ -1,11 +1,11 @@
 """Runs methods on full instances in parallel, checks every solution with the official evaluator and scores
 them with the same metric code (full_eval.py).
 
-Method specs: "nn", "greedy" (baselines.py), or "alns:key=value,..." for online_alns.OnlineALNS, e.g.
-  alns:budget=5,interval=5,mode=event,lazy=1        (budget=0 gives the rolling greedy ablation)
+Method specs: "nn", "greedy", "rolling:key=value,..." or "alns:key=value,...".
+Rolling options include solver=ortools|greedy, interval, lookahead and time_limit.
 
 Examples
-  python run_full.py --set test --methods nn greedy alns:budget=5 --seeds 0 1 2 --tag test
+  python run_full.py --set test --methods nn greedy rolling:solver=ortools alns:budget=5 --seeds 0 1 2 --tag test
   python run_full.py --set tune --methods alns:budget=2,xi=0.1 alns:budget=2,xi=0.4 --tag tune
 """
 import argparse
@@ -57,6 +57,27 @@ def job(args):
             ctx, routes, _ = baselines.run(inst_dir, name)
             rt = time.perf_counter() - t0
             baselines.write_solution(ctx, routes, sol_dir)
+        elif name == "rolling":
+            from mdrp_data import Instance as MDRPInstance
+            from rh_instance import from_mdrp_instance
+            from rh_sim import Weights
+            from rolling_horizon import run_rolling
+            from run_rolling import write_official_solution
+
+            source = MDRPInstance(inst_dir)
+            model = from_mdrp_instance(source)
+            lookahead = float(cfg.get("lookahead", 15))
+            events, stats = run_rolling(
+                model,
+                solver=cfg.get("solver", "ortools"),
+                interval=float(cfg.get("interval", 5)),
+                lookahead=None if lookahead < 0 else lookahead,
+                time_limit=float(cfg.get("time_limit", 5)),
+                weights=Weights(),
+            )
+            rt = time.perf_counter() - t0
+            info = {"solves": stats["solves"], "solver_time_s": stats["solve_time"]}
+            write_official_solution(source, events, sol_dir)
         else:
             import alns as A
             from online_alns import OnlineALNS
@@ -91,7 +112,12 @@ def main():
     insts = args.instances or (test_instances() if args.set == "test" else tune_instances())
     jobs = []
     for spec in args.methods:
-        deterministic = spec in ("nn", "greedy") or parse(spec)[1].get("budget") == "0"
+        method, cfg = parse(spec)
+        deterministic = (
+            method in ("nn", "greedy")
+            or method == "rolling"
+            or cfg.get("budget") == "0"
+        )
         seeds = [0] if deterministic else args.seeds                      # no search, no randomness
         for inst in insts:
             for s in seeds:
