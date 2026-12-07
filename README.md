@@ -85,14 +85,7 @@ python full_eval.py mdrplib/public_instances/3o50t75s1p100 solutions/3o50t75s1p1
 python run_full.py --set tune --methods greedy alns:budget=2 --tag tune         # calibration instances
 python run_full.py --set test --methods nn greedy alns:budget=0 alns:budget=5 --seeds 0 1 2 --tag test
 python summarize_full.py test
-
-# Rolling-horizon OR-Tools (compared with the same official evaluator/objective)
-python run_full.py --set test --methods nn greedy rolling:solver=ortools alns:budget=5 --tag rolling-test
 ```
-
-Rolling-horizon source files and solver options are documented in
-[README_rolling_section.md](README_rolling_section.md). The rolling method uses the shared
-MDRP loader, distance rounding, objective weights, solution format, and full-instance evaluator.
 
 ## Files
 
