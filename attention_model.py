@@ -7,12 +7,16 @@ from baselines import W_DELIVERY, W_LATE, W_WAIT, W_TRAVEL
 F64 = torch.float64
 
 
-def make_batch(chs):
-    """Turns a list of same-size chunks into tensors. Stop s < n: pickup of order s; s >= n: its delivery."""
+def make_batch(chs, device=None):
+    """Turns a list of same-size chunks into tensors. Stop s < n: pickup of order s; s >= n: its delivery.
+
+    A chunk may carry "onboard": one 0/1 flag per order, 1 if the courier has already picked that order up
+    (full-instance states). Those pickups start as visited, so only their deliveries are routed. Every chunk
+    in one batch must have the same number of on-board orders."""
     B, n = len(chs), chs[0]["n"]
     N = 2 * n
     sxy = np.zeros((B, N, 2))
-    place, ready = np.zeros((B, n)), np.zeros((B, n))
+    place, ready, onb = np.zeros((B, n)), np.zeros((B, n)), np.zeros((B, n))
     cour = np.zeros((B, 2))
     speed, ps, ds, target = (np.zeros(B) for _ in range(4))
     for b, ch in enumerate(chs):
@@ -21,28 +25,33 @@ def make_batch(chs):
         sxy[b, n:] = [(a["cx"], a["cy"]) for a in o]
         place[b] = [a["placement"] for a in o]
         ready[b] = [a["ready"] for a in o]
+        onb[b] = ch.get("onboard", [0] * n)
         cour[b] = ch["courier"]
         speed[b], ps[b], ds[b], target[b] = ch["speed"], ch["ps"], ch["ds"], ch["target"]
-    T = lambda a: torch.as_tensor(a, dtype=F64)
+    assert len(set(onb.sum(1).tolist())) == 1, "chunks in one batch need the same number of on-board orders"
+    T = lambda a: torch.as_tensor(a, dtype=F64, device=device)
     d = dict(n=n, sxy=T(sxy), place=T(place), ready=T(ready), cour=T(cour),
-             speed=T(speed), ps=T(ps), ds=T(ds), target=T(target))
+             speed=T(speed), ps=T(ps), ds=T(ds), target=T(target), onboard=T(onb) > 0.5)
     scale = (d["speed"] * 10.0)[:, None, None]              # coordinates in units of 10 travel-minutes
     rel = (d["sxy"] - d["cour"][:, None, :]) / scale
     prel = (torch.roll(d["sxy"], shifts=n, dims=1) - d["sxy"]) / scale   # vector to the paired stop
-    flag = torch.cat([torch.zeros(B, n, dtype=F64), torch.ones(B, n, dtype=F64)], 1)[..., None]
+    z, one = torch.zeros(B, n, dtype=F64, device=device), torch.ones(B, n, dtype=F64, device=device)
+    flag = torch.cat([z, one], 1)[..., None]
     pr = torch.cat([d["place"], d["place"]], 1)[..., None] / 30.0
     rd = torch.cat([d["ready"], d["ready"]], 1)[..., None] / 30.0
-    d["feat"] = torch.cat([rel, prel, flag, pr, rd], -1).float()          # (B, 2n, 7)
+    ob = torch.cat([d["onboard"].to(F64), d["onboard"].to(F64)], 1)[..., None]
+    # features 0-6 are the original model's; feature 7 (on board) is only read by models built with nfeat=8
+    d["feat"] = torch.cat([rel, prel, flag, pr, rd, ob], -1).float()      # (B, 2n, 8)
     return d
 
 
 class AttentionRouter(nn.Module):
     """Encoder-decoder attention policy (Kool et al., 2019) adapted to pickup-and-delivery with time."""
 
-    def __init__(self, d=128, heads=8, layers=3, ff=512, clip=10.0):
+    def __init__(self, d=128, heads=8, layers=3, ff=512, clip=10.0, nfeat=7):
         super().__init__()
-        self.d, self.heads, self.clip = d, heads, clip
-        self.embed = nn.Linear(7, d)
+        self.d, self.heads, self.clip, self.nfeat = d, heads, clip, nfeat
+        self.embed = nn.Linear(nfeat, d)
         enc_layer = nn.TransformerEncoderLayer(d, heads, ff, dropout=0.0, batch_first=True)
         self.enc = nn.TransformerEncoder(enc_layer, layers, enable_nested_tensor=False)
         self.start = nn.Parameter(torch.randn(d) * 0.1)      # stands in for "last stop" at step 0
@@ -65,25 +74,31 @@ class AttentionRouter(nn.Module):
 
     def forward(self, b, greedy=False):
         """Builds one route per chunk. Returns (stop sequence, sum of log-probs, cost per order)."""
-        n, feat = b["n"], b["feat"]
+        n, feat = b["n"], b["feat"][..., :self.nfeat]
         B, N = feat.shape[0], 2 * n
+        dev = feat.device
         h = self.enc(self.embed(feat))
         graph = h.mean(1)
         gk, gv, lk = self.wk(h).chunk(3, dim=-1)
         sxy, place, ready, cour = b["sxy"], b["place"], b["ready"], b["cour"]
         speed, ps, ds, target = b["speed"], b["ps"], b["ds"], b["target"]
         place2, ready2 = torch.cat([place, place], 1), torch.cat([ready, ready], 1)
-        ispick = (torch.arange(N) < n)[None, :]
-        ar = torch.arange(B)
+        ispick = (torch.arange(N, device=dev) < n)[None, :]
+        ar = torch.arange(B, device=dev)
         scale = speed * 10.0
         x, y = cour[:, 0].clone(), cour[:, 1].clone()
-        t = torch.zeros(B, dtype=F64)
-        visited = torch.zeros(B, N, dtype=torch.bool)
+        t = torch.zeros(B, dtype=F64, device=dev)
+        visited = torch.zeros(B, N, dtype=torch.bool, device=dev)
+        onboard = b.get("onboard")
+        n_on = 0
+        if onboard is not None:
+            visited[:, :n] = onboard                         # already picked up: only the delivery is left
+            n_on = int(onboard[0].sum())
         last = self.start.expand(B, -1)
-        cost = torch.zeros(B, dtype=F64)
-        logp = torch.zeros(B)
+        cost = torch.zeros(B, dtype=F64, device=dev)
+        logp = torch.zeros(B, device=dev)
         seq = []
-        for _ in range(N):
+        for _ in range(N - n_on):
             ttm = torch.hypot(sxy[..., 0] - x[:, None], sxy[..., 1] - y[:, None]) / speed[:, None]
             wait = torch.where(ispick, (ready2 - (t[:, None] + ttm)).clamp(min=0), torch.zeros_like(ttm))
             dk = self.dyn(torch.stack([ttm / 10, wait / 30, (t[:, None] + ttm - place2) / 30], -1).float())

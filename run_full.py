@@ -1,8 +1,11 @@
 """Runs methods on full instances in parallel, checks every solution with the official evaluator and scores
 them with the same metric code (full_eval.py).
 
-Method specs: "nn", "greedy" (baselines.py), or "alns:key=value,..." for online_alns.OnlineALNS, e.g.
-  alns:budget=5,interval=5,mode=event,lazy=1        (budget=0 gives the rolling greedy ablation)
+Method specs: "nn", "greedy" (baselines.py), or "name:key=value,..." for
+  alns:budget=5,interval=5,mode=event,lazy=1        online_alns.OnlineALNS (budget=0: rolling greedy ablation)
+  rh:time=5,interval=5,lookahead=15,warm=0          rolling_horizon.RollingHorizon (lookahead=-1: all known orders)
+  attn:assign=nn,router=attention                   online_attention (router append / insertion / attention;
+                                                    the attention checkpoint is attn_full_s<seed>.pt)
 
 Examples
   python run_full.py --set test --methods nn greedy alns:budget=5 --seeds 0 1 2 --tag test
@@ -57,6 +60,29 @@ def job(args):
             ctx, routes, _ = baselines.run(inst_dir, name)
             rt = time.perf_counter() - t0
             baselines.write_solution(ctx, routes, sol_dir)
+        elif name == "rh":
+            from rolling_horizon import RollingHorizon
+            la = float(cfg.get("lookahead", 15))
+            pat = int(cfg.get("patience", 200))
+            sim = RollingHorizon(inst_dir, time_limit=float(cfg.get("time", 5)), interval=int(cfg.get("interval", 5)),
+                                 lookahead=None if la < 0 else la, lazy=bool(int(cfg.get("lazy", 1))), seed=seed,
+                                 alpha=float(cfg.get("alpha", 0.1)), patience=pat or None,
+                                 warm=bool(int(cfg.get("warm", 0))))
+            sim.run()
+            rt = sim.runtime
+            info = sim.write_solution(sol_dir)
+            info.pop("runtime_s", None)
+        elif name == "attn":
+            import baselines
+            import online_attention as OA
+            router = cfg.get("router", "attention")
+            model = None
+            if router == "attention":
+                ck = cfg.get("ckpt", f"attn_full_s{seed}.pt")
+                model = OA.AttentionRouter(ck, samples=int(cfg.get("samples", 0)), seed=seed)
+            ctx, routes, _, info = OA.run(inst_dir, cfg.get("assign", "nn"), router, model)
+            rt = time.perf_counter() - t0
+            baselines.write_solution(ctx, routes, sol_dir)
         else:
             import alns as A
             from online_alns import OnlineALNS
@@ -91,14 +117,16 @@ def main():
     insts = args.instances or (test_instances() if args.set == "test" else tune_instances())
     jobs = []
     for spec in args.methods:
-        deterministic = spec in ("nn", "greedy") or parse(spec)[1].get("budget") == "0"
+        nm, cf = parse(spec)
+        deterministic = (spec in ("nn", "greedy") or cf.get("budget") == "0" or cf.get("time") == "0"
+                         or (nm == "attn" and cf.get("router", "attention") != "attention"))
         seeds = [0] if deterministic else args.seeds                      # no search, no randomness
         for inst in insts:
             for s in seeds:
                 jobs.append((inst, spec, s, args.tag))
     # longest jobs first so the pool finishes together
     size = {n: sum(1 for _ in open(os.path.join(ROOT, n, "orders.txt"))) for n in insts}
-    jobs.sort(key=lambda j: (-("alns" in j[1]), -size[j[0]]))
+    jobs.sort(key=lambda j: (-(parse(j[1])[0] in ("alns", "rh")), -size[j[0]]))
     out = f"results_full_{args.tag}.jsonl"
     print(f"{len(jobs)} jobs on {len(insts)} instances with {args.workers} workers -> {out}", flush=True)
     t0 = time.time()

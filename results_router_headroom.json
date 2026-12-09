@@ -1,0 +1,99 @@
+{
+ "nn": {
+  "states": 7344,
+  "n_counts": {
+   "2": 5357,
+   "3": 1457,
+   "4": 378,
+   "5": 114,
+   "6": 28,
+   "7": 8,
+   "8": 2
+  },
+  "exact_states": 7334,
+  "insertion_optimal_pct": 96.55031360785384,
+  "attention_optimal_pct": 89.3236978456504,
+  "insertion_gap_to_opt_pct": 0.2044205880886274,
+  "attention_gap_to_opt_pct": 0.5566389478291356,
+  "attention_vs_insertion_pct": 0.3435636246380769,
+  "attention_better_pct": 1.5931372549019607,
+  "attention_worse_pct": 9.436274509803921,
+  "total_room_cost": 2509.099999999998,
+  "by_n": {
+   "2": {
+    "states": 5357,
+    "ins_opt_pct": 100.0,
+    "ins_gap": 0.0,
+    "attn_gap": 0.11519020138026637
+   },
+   "3": {
+    "states": 1457,
+    "ins_opt_pct": 93.13658201784489,
+    "ins_gap": 0.16047517909041353,
+    "attn_gap": 0.5578957570256282
+   },
+   "4": {
+    "states": 378,
+    "ins_opt_pct": 73.80952380952381,
+    "ins_gap": 0.5664592572979466,
+    "attn_gap": 1.23844354714151
+   },
+   "5": {
+    "states": 114,
+    "ins_opt_pct": 65.78947368421053,
+    "ins_gap": 0.7884285074487574,
+    "attn_gap": 1.85123210410012
+   },
+   "6": {
+    "states": 28,
+    "ins_opt_pct": 46.42857142857143,
+    "ins_gap": 1.1198372237947396,
+    "attn_gap": 1.890546516604208
+   }
+  }
+ },
+ "greedy": {
+  "states": 7598,
+  "n_counts": {
+   "2": 6096,
+   "3": 1378,
+   "4": 120,
+   "5": 4
+  },
+  "exact_states": 7598,
+  "insertion_optimal_pct": 98.84180047380889,
+  "attention_optimal_pct": 95.26191102921821,
+  "insertion_gap_to_opt_pct": 0.05932090950742097,
+  "attention_gap_to_opt_pct": 0.18449492240590892,
+  "attention_vs_insertion_pct": 0.1250998025578154,
+  "attention_better_pct": 0.8160042116346408,
+  "attention_worse_pct": 4.4222163727296655,
+  "total_room_cost": 524.9000000000003,
+  "by_n": {
+   "2": {
+    "states": 6096,
+    "ins_opt_pct": 99.36023622047244,
+    "ins_gap": 0.04587354204785843,
+    "attn_gap": 0.10047449183869794
+   },
+   "3": {
+    "states": 1378,
+    "ins_opt_pct": 96.9521044992743,
+    "ins_gap": 0.08754200748208874,
+    "attn_gap": 0.34406505611566107
+   },
+   "4": {
+    "states": 120,
+    "ins_opt_pct": 94.16666666666667,
+    "ins_gap": 0.08584092466081827,
+    "attn_gap": 0.45891878953290277
+   },
+   "5": {
+    "states": 4,
+    "ins_opt_pct": 100.0,
+    "ins_gap": 0.0,
+    "attn_gap": 0.0
+   }
+  }
+ }
+}

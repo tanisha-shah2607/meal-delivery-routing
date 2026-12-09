@@ -1,0 +1,10 @@
+{
+  "nn": "Nearest neighbor (baseline)",
+  "attn:assign=nn,router=insertion": "Nearest courier + insertion (same assignment, classical router)",
+  "attn:assign=nn,router=attention": "Attention model: nearest courier + attention (proposal)",
+  "attn:assign=greedy,router=attention": "Attention model: greedy assignment + attention",
+  "rh:time=0,lookahead=-1,interval=3": "Rolling horizon, first solution only (no GLS)",
+  "rh:time=5,lookahead=15": "Rolling horizon, proposal settings (5 min, 5 s, 15-min lookahead)",
+  "rh:time=2,lookahead=-1,interval=3": "Rolling horizon, tuned (3 min, 2 s, all known orders)",
+  "alns:budget=5": "ALNS (5 s every 5 min)"
+}

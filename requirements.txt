@@ -2,3 +2,4 @@ numpy
 pandas
 torch
 matplotlib
+ortools  # only for ortools_check.py (reference check of the rolling-horizon solver)

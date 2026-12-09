@@ -7,9 +7,10 @@ import chunk_env
 from attention_model import AttentionRouter, make_batch
 
 
-def load_model(path):
-    m = AttentionRouter()
-    m.load_state_dict(torch.load(path)["state"])
+def load_model(path, device="cpu"):
+    ck = torch.load(path, map_location=device, weights_only=True)
+    m = AttentionRouter(nfeat=ck.get("nfeat", 7)).to(device)
+    m.load_state_dict(ck["state"])
     m.eval()
     return m
 
