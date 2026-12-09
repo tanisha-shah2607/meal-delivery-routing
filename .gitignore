@@ -1,8 +1,18 @@
 .venv/
 __pycache__/
 *.pyc
+
+# downloaded and generated data
+data/mdrplib/
+data/chunks/
+
+# run outputs
+results/solutions/
+logs/
+*.log
+
+# old locations (before the folder layout)
 mdrplib/
+chunks/
 solutions/
 performance/
-chunks/
-*.log
